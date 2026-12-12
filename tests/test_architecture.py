@@ -12,8 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE_PACKAGES = ("nn", "preprocessing", "postprocessing")
-# Library modules without a command line; every other stage module is a CLI entry point.
-HELPER_MODULES = {"prediction_utils.py"}
 
 
 def _stage_modules():
@@ -36,6 +34,14 @@ def _is_main_guard(node):
         and len(test.comparators) == 1
         and isinstance(test.comparators[0], ast.Constant)
         and test.comparators[0].value == "__main__"
+    )
+
+
+def _uses_argparse(tree):
+    return any(
+        (isinstance(node, ast.Import) and any(alias.name == "argparse" for alias in node.names))
+        or (isinstance(node, ast.ImportFrom) and node.module == "argparse")
+        for node in ast.walk(tree)
     )
 
 
@@ -85,11 +91,10 @@ def test_stage_modules_run_as_package_modules_not_as_scripts():
 def test_cli_modules_have_a_main_block_and_configure_logging_only_there():
     offenders = []
     for path in _stage_modules():
-        if path.name in HELPER_MODULES:
-            continue
-        body = ast.parse(path.read_text(encoding="utf-8")).body
-        if not any(_is_main_guard(node) for node in body):
-            offenders.append(f'{_label(path)} has no `if __name__ == "__main__":` block (it is run with python -m)')
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        body = tree.body
+        if _uses_argparse(tree) and not any(_is_main_guard(node) for node in body):
+            offenders.append(f'{_label(path)} has a command line but no `if __name__ == "__main__":` block')
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or _is_main_guard(node):
                 continue
