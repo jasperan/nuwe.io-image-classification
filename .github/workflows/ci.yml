@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      # The tests stub ultralytics, so skip the torch/CUDA stack in uv.lock; the constraints keep the locked versions.
+      - run: |
+          uv venv --python 3.12
+          uv export --frozen --extra dev --no-hashes --no-emit-project -o .venv/constraints.txt
+          uv pip install -c .venv/constraints.txt numpy pandas pillow pytest ruff
+      - run: .venv/bin/ruff check .
+      - run: .venv/bin/python -m pytest -q
